@@ -6,13 +6,13 @@ import pytest
 from florilegium import db
 
 NAME = f"florilegium_test_{os.getpid()}"  # one each, so test files can run side by side
-DSN = db.url().rsplit("/", 1)[0] + "/" + NAME
+DSN = db.LOCAL_URL.rsplit("/", 1)[0] + "/" + NAME  # never .env, which may point at Supabase
 
 
 @pytest.fixture(scope="session")
 def dsn():
     """A separate database, built from the real migrations. Never touches the loaded papers."""
-    with psycopg.connect(db.url(), autocommit=True) as admin:
+    with psycopg.connect(db.LOCAL_URL, autocommit=True) as admin:
         admin.execute(f"drop database if exists {NAME} with (force)")
         admin.execute(f"create database {NAME}")
         with psycopg.connect(DSN, autocommit=True) as c:

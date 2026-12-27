@@ -19,25 +19,26 @@ Where the build stands and every change from [DESIGN.md](DESIGN.md). Last update
 - [x] Daily job: re-reading 16,182 real records changed nothing
 - [x] `gte-small` embeddings for every paper, matching Supabase's own model file
 - [x] Ranking (section 7) and blind rating page
-- [x] Storage under 400 MB: 356 MB
-- [x] Tests: 51 in Python, 4 for math
+- [x] Storage under 400 MB: 337 MB on Supabase
+- [x] Supabase project with all papers, so friends can rate from anywhere
+- [x] Tests: 71 in Python, 4 for math
 - [ ] **Ratings from real people**, then the go or no-go decision. One person has finished; no decision until the group has
 
 Later, not blocking: licenses for classics (`daily --licenses N`, about 1,100 an hour).
 
-Next, in milestone 1: create the Supabase project and schedule `florilegium daily` on GitHub Actions. Until then, run it by hand.
+Next: schedule `florilegium daily` on GitHub Actions. Until then, run it by hand. It also keeps Supabase from pausing the project after a week without activity.
 
 ## Storage
 
-Supabase counts its own 40 to 60 MB toward the free 500 MB, which the design did not include. We assume 60.
+Measured on our Supabase project, December 27, 2026. Its own files count toward the free 500 MB, which the design did not include.
 
 | | MB |
 |---|---|
-| 104,068 papers with search and embeddings, measured | 296 |
-| Supabase itself | 60 |
-| **Total** | **356** |
+| 104,068 papers with search and embeddings | 309 |
+| Supabase itself | 28 |
+| **Total** | **337** |
 | Wear from daily adding and removing (5% after 60 simulated days) | +15 |
-| **Expected in steady use** | **about 370** |
+| **Expected in steady use** | **about 350** |
 
 - Our limit is 400. At 500 Supabase stops accepting writes.
 - Above 400, the daily job shortens the recent window by 5 days per run (never below 30) and fails on purpose, so GitHub emails us.
@@ -77,6 +78,15 @@ Supabase counts its own 40 to 60 MB toward the free 500 MB, which the design did
 - **The local database is Supabase's own Postgres image**, so sizes are comparable.
 - **Ready-made papers are a GitHub Release, not Git LFS.** Releases have no download limit; free LFS would stop at about 48 downloads a month.
 - **The blind page hides** dates, arXiv IDs, reasons, and list names. Results appear only in `florilegium report`, which also counts new papers separately, because the newest-first list has no classics.
+
+- **Supabase came early**, during milestone 0, because testers are not in one place.
+- **Friends get a limited database login** (`tester`). It cannot delete, or read which list a paper came from. Its password is never in this repository. Remove it with the `local` tables when milestone 0 ends.
+- **`jobs/.env` decides the database.** With it, commands use Supabase; without it, Docker. Tests always use Docker.
+- **Migrations are recorded where Supabase's own command line looks**, so it can take over in milestone 1.
+
+## Speed on the free plan
+
+One similarity search over 85,685 papers takes about 0.6 seconds from Chicago, most of it transfer; the scan itself is 0.06. Building a test takes 8 to 12 seconds, or 15 with three people at once. Saving a rating takes 0.1. The app's feed will run inside Supabase, which avoids the transfer.
 
 ## Known weaknesses
 

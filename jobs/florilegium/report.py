@@ -1,11 +1,10 @@
 """Plain-text reports: storage and blind test results."""
 
-from . import blindtest
+from . import blindtest, db
 from .ingest import SIZE_LIMIT_MB
 
 FREE_LIMIT_MB = 500
 HOSTED_BASE_MB = 60  # a new hosted project already uses 40 to 60 MB (Supabase docs)
-EMPTY_LOCAL_MB = 24  # the same image, empty, on a laptop
 
 
 def size(conn) -> str:
@@ -15,12 +14,15 @@ def size(conn) -> str:
         " where n.nspname = 'public' and c.relkind in ('r', 'i') order by 2 desc").fetchall()
     counts = conn.execute("select layer, count(*) from papers group by 1 order by 1").fetchall()
     ours = sum(r[1] for r in rows) / 1e6
-    hosted = ours + HOSTED_BASE_MB
+    base, note = HOSTED_BASE_MB, "(upper end)"
+    if db.is_hosted():
+        base, note = db.total_bytes(conn) / 1e6 - ours, "(measured)"
+    hosted = ours + base
     lines = [f"{name:24}{n / 1e6:8.1f} MB" for name, n in rows if n > 100_000]
     return "\n".join([
         "Papers: " + ", ".join(f"{n:,} {layer}" for layer, n in counts), *lines,
         f"{'our data':24}{ours:8.1f} MB",
-        f"{'Supabase itself':24}{HOSTED_BASE_MB:8.1f} MB (upper end)",
+        f"{'Supabase itself':24}{base:8.1f} MB {note}",
         f"{'as Supabase counts it':24}{hosted:8.1f} MB of {FREE_LIMIT_MB}; our own limit is {SIZE_LIMIT_MB}",
     ])
 

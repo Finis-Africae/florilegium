@@ -153,8 +153,8 @@ class Feed:
         self.conn = conn
         # The same sample every time: ordered by a hash of the ID, not by chance.
         rows = conn.execute(
-            "select e.vector from papers p join embeddings e on e.paper_id = p.id"
-            " order by md5(p.arxiv_id) limit %s", (BACKGROUND,)).fetchall()
+            "select e.vector from (select paper_id from embeddings order by md5(paper_id::text) limit %s) s"
+            " join embeddings e using (paper_id) order by paper_id", (BACKGROUND,), binary=True).fetchall()
         self.background = np.stack([r[0].to_numpy() for r in rows]).astype(np.float32)
 
     def pool(self, vector: np.ndarray, layer: str, exclude: list[int], today: date, widen: int = 1) -> Pool:
@@ -167,6 +167,7 @@ class Feed:
             " select n.paper_id, n.vector, p.published_at, p.influence"
             " from near n join papers p on p.id = n.paper_id order by n.distance, n.paper_id",
             {"v": HalfVector(vector), "layer": layer, "exclude": exclude, "limit": cut * EDGE},
+            binary=True,  # a fifth of the size of text
         ).fetchall()
         if layer == "recent":
             bonus = [0.3 * freshness(r[2], today) for r in rows]

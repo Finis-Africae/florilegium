@@ -30,7 +30,6 @@ def create_tester(conn, name: str, categories: list[str]) -> str:
     known = [c for c in dict.fromkeys(categories) if c in NAME]
     conn.execute("insert into local.testers (token, name, categories) values (%s, %s, %s)",
                  (token, name, known))
-    conn.commit()
     return token
 
 
@@ -49,7 +48,7 @@ def varied_papers(conn, categories: list[str], exclude: list[int], seed: str, co
             "select p.id, e.vector from papers p join embeddings e on e.paper_id = p.id"
             " where p.layer = %s and not p.withdrawn and (%s or p.categories[1] = any(%s))"
             " and p.id <> all(%s) order by md5(p.arxiv_id || %s) limit 400",
-            (layer, not codes, codes, exclude, seed)).fetchall()
+            (layer, not codes, codes, exclude, seed), binary=True).fetchall()
         if not rows:
             continue
         v = np.stack([r[1].to_numpy() for r in rows]).astype(np.float32)
@@ -78,8 +77,11 @@ def _add_start(conn, tester_id: int, kind: str, value: str, vector: np.ndarray) 
                  (tester_id, kind, value, HalfVector(vector)))
 
 
-def add_starts(conn, who: dict, paper_ids: list[int], text: str, arxiv=None) -> list[str]:
-    """Tapped papers, plus one topic or arXiv link per line. Returns links we could not find."""
+def add_starts(conn, who: dict, paper_ids: list[int], text: str, arxiv=lambda _: []) -> list[str]:
+    """Tapped papers, plus one topic or arXiv link per line. Returns links we could not find.
+
+    `arxiv(id)` looks up a paper we do not store and returns a list with it, or an empty one.
+    """
     for pid, vector in conn.execute(
             "select paper_id, vector from embeddings where paper_id = any(%s)", (paper_ids,)).fetchall():
         _add_start(conn, who["id"], "paper", str(pid), vector.to_numpy())
@@ -94,13 +96,12 @@ def add_starts(conn, who: dict, paper_ids: list[int], text: str, arxiv=None) -> 
         if row:
             _add_start(conn, who["id"], "paper", str(row[0]), row[1].to_numpy())
             continue
-        found = next(arxiv.by_ids([m[1]]), []) if arxiv else []
+        found = arxiv(m[1])
         if found:
             vector = embed.encode([embed.text_for(found[0].title, found[0].abstract)])[0]
             _add_start(conn, who["id"], "link", m[1], vector)
         else:
             not_found.append(line)
-    conn.commit()
     return not_found
 
 
@@ -140,13 +141,12 @@ def make_test(conn, who: dict, slider: int, today: date | None = None) -> int:
     cards = sorted(set(ours) | plain)
     random.Random(seed).shuffle(cards)
     info = {r[0]: r[1:] for r in conn.execute("select id, arxiv_id, layer from papers where id = any(%s)", (cards,))}
-    with conn.cursor() as cur:
+    with conn.transaction(), conn.cursor() as cur:  # all the cards or none
         cur.executemany(
             "insert into local.ratings (tester_id, position, paper_id, arxiv_id, layer, ours, newest)"
             " values (%s, %s, %s, %s, %s, %s, %s)",
             [(who["id"], n, pid, *info[pid], ours.get(pid), pid in plain) for n, pid in enumerate(cards)])
-    conn.execute("update local.testers set slider = %s where id = %s", (slider, who["id"]))
-    conn.commit()
+        cur.execute("update local.testers set slider = %s where id = %s", (slider, who["id"]))
     return len(cards)
 
 
@@ -161,12 +161,12 @@ def cards(conn, who: dict) -> list[dict]:
              "would_open": r[6], "known": r[7]} for r in rows]
 
 
-def rate(conn, who: dict, position: int, would_open: bool, known: bool) -> bool:
-    n = conn.execute("update local.ratings set would_open = %s, known = %s, rated_at = now()"
-                     " where tester_id = %s and position = %s",
-                     (would_open, known, who["id"], position)).rowcount
-    conn.commit()
-    return n == 1
+def rate(conn, token: str, position: int, would_open: bool, known: bool) -> bool:
+    """One statement, so one trip to a database that may be far away."""
+    return conn.execute(
+        "update local.ratings r set would_open = %s, known = %s, rated_at = now() from local.testers t"
+        " where t.id = r.tester_id and t.token = %s and r.position = %s",
+        (would_open, known, token, position)).rowcount == 1
 
 
 def report(conn) -> dict:

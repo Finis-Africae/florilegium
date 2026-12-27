@@ -13,7 +13,9 @@ def web(conn, dsn, monkeypatch):
     library(conn)
     monkeypatch.setattr(db, "url", lambda: dsn)
     monkeypatch.setattr(blindtest.embed, "encode", lambda texts: np.ones((len(texts), 384), np.float32) / 384**0.5)
-    return TestClient(server.app)
+    yield TestClient(server.app)
+    server.pool(dsn).close()
+    server.pool.cache_clear()
 
 
 def start(web, name="Ana", categories=("quant-ph",)):

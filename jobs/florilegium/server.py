@@ -1,10 +1,13 @@
 """Local web page for the blind test. Not part of the app."""
 
+import time
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
 from . import blindtest, db
@@ -14,9 +17,37 @@ STATIC = Path(__file__).with_name("static")
 app = FastAPI(title="Florilegium blind test", docs_url=None, redoc_url=None, openapi_url=None)
 
 
+@lru_cache(maxsize=1)
+def pool(dsn: str) -> ConnectionPool:
+    """Connections stay open between clicks: a new one to Supabase takes about a second."""
+    def configure(conn):
+        conn.execute("set search_path = public, extensions")
+        db.configure(conn)
+
+    def check(conn):
+        """Make sure a connection is alive, but only after a pause: each check is one more trip."""
+        now = time.monotonic()
+        if now - getattr(conn, "last_used", 0) > 30:
+            ConnectionPool.check_connection(conn)
+        conn.last_used = now
+
+    return ConnectionPool(dsn, min_size=1, max_size=4, open=True, configure=configure, check=check,
+                          max_idle=300, kwargs={"autocommit": True, "connect_timeout": 20})
+
+
 def connection():
-    with db.connect() as conn:
+    with pool(db.url()).connection() as conn:
         yield conn
+
+
+def from_arxiv(arxiv_id: str) -> list:
+    from .cli import client
+
+    arxiv = client()
+    try:
+        return next(arxiv.by_ids([arxiv_id]), [])
+    finally:
+        arxiv.gate.close()
 
 
 def current(token: str, conn=Depends(connection)) -> dict:
@@ -68,11 +99,9 @@ def picks(page: int = 0, shown: str = "", who=Depends(current), conn=Depends(con
 
 @app.post("/api/testers/{token}/test")
 def make_test(body: Plan, who=Depends(current), conn=Depends(connection)):
-    from .cli import client
-
     not_found = []
     if not who["slider"]:
-        not_found = blindtest.add_starts(conn, who, body.paper_ids, body.text, client())
+        not_found = blindtest.add_starts(conn, who, body.paper_ids, body.text, from_arxiv)
     return {"cards": blindtest.make_test(conn, who, body.slider), "not_found": not_found}
 
 
@@ -82,8 +111,8 @@ def cards(who=Depends(current), conn=Depends(connection)):
 
 
 @app.post("/api/testers/{token}/ratings")
-def rate(body: Rating, who=Depends(current), conn=Depends(connection)):
-    if not blindtest.rate(conn, who, body.position, body.would_open, body.known):
+def rate(token: str, body: Rating, conn=Depends(connection)):
+    if not blindtest.rate(conn, token, body.position, body.would_open, body.known):
         raise HTTPException(404, "No such card.")
     return {"ok": True}
 

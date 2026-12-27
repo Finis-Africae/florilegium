@@ -51,10 +51,13 @@ class Gate:
     """Holds the shared lock row for the whole request, then stamps when it started."""
 
     def __init__(self, dsn: str, interval: float = MIN_INTERVAL):
-        self.conn = psycopg.connect(dsn)
+        self.dsn = dsn
         self.interval = interval
+        self.conn: psycopg.Connection | None = None
 
     def run(self, fn: Callable[[], bytes]) -> bytes:
+        if self.conn is None or self.conn.closed:
+            self.conn = psycopg.connect(self.dsn, connect_timeout=20)
         with self.conn.transaction():
             # Lock first, then read the clock: we may have waited for another machine's request.
             self.conn.execute("select 1 from job_state where name = 'arxiv_lock' for update")
@@ -69,6 +72,11 @@ class Gate:
                 "update job_state set updated_at = clock_timestamp() where name = 'arxiv_lock'"
             )
             return fn()
+
+
+    def close(self) -> None:
+        if self.conn:
+            self.conn.close()
 
 
 class Client:

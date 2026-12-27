@@ -7,7 +7,25 @@ There is no app yet. We are at **milestone 0**: testing whether our ranking beat
 - [DESIGN.md](DESIGN.md): the full plan
 - [PROGRESS.md](PROGRESS.md): where we are, and every change from the plan
 
-**Only rating papers?** You need nothing from this page. Open the link the host sends you.
+## Join the rating round
+
+For friends who are rating papers. It takes about five minutes to set up and ten to rate. You do not need Docker.
+
+1. Install [Git](https://git-scm.com/downloads) and [uv](https://docs.astral.sh/uv/getting-started/installation/). You need a Mac with an Apple chip and macOS 14 or later, Linux, or 64-bit Windows. Intel Macs do not work.
+2. Download the code:
+   ```
+   git clone https://github.com/Finis-Africae/florilegium.git
+   cd florilegium/jobs
+   ```
+3. We will send you a file called `friends.env` privately. Save it in the `jobs` folder and rename it to `.env`. It lets you save ratings, so do not post it anywhere.
+4. Start the page and open http://127.0.0.1:8017:
+   ```
+   uv run florilegium serve
+   ```
+5. Enter your own name, choose fields, tap at least three papers, and rate up to 40. Choosing your papers takes about 10 seconds. If you stop, the same name continues where you left off.
+6. Please do not compare notes until everyone has finished. The test is blind.
+
+Press `Ctrl+C` in the terminal when you are done. Your ratings are already saved.
 
 ## How it fits together
 
@@ -21,14 +39,15 @@ OpenAlex (citations) ┘                          ^                     │
 | What | Where it is saved | On GitHub? |
 |---|---|---|
 | Code | This repository | Yes |
-| Papers and **ratings** | A database inside Docker, on the computer running the page | **No** |
+| Papers and ratings, shared | Our Supabase project, if you have `jobs/.env` | **No** |
+| Papers and ratings, for development | Docker on your computer, if you do not | **No** |
 | Downloaded citation pages | `jobs/data/` | No, ignored by Git |
 
-Every computer has its own separate database. Pushing or pulling code never moves papers or ratings.
+Every command prints which database it uses: `Supabase (shared)` or `this computer`. Pushing or pulling code never moves papers or ratings.
 
 ## Docker in two minutes
 
-We need a Postgres database with specific extensions. Docker runs one in a sealed box, so nobody has to install Postgres and everyone gets the same version.
+For working on the code without touching the shared database. We need a Postgres database with specific extensions. Docker runs one in a sealed box, so nobody has to install Postgres and everyone gets the same version.
 
 | Word | Meaning | Ours |
 |---|---|---|
@@ -48,9 +67,9 @@ Run these from `jobs/`:
 | `docker compose down` | Stop it. Your data stays |
 | `docker compose down -v` | **Delete everything, including ratings.** There is no undo |
 
-## Set up
+## Set up a development copy
 
-You need:
+Without a `jobs/.env` file, everything runs on your own computer. You need:
 
 - A Mac with an Apple chip and macOS 14 or later, Linux, or 64-bit Windows. Intel Macs do not work. So far we have only tested on an M1 Mac.
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/), open and running
@@ -110,34 +129,29 @@ uv run florilegium size
 
 You should see about 18,000 classics and 86,000 recent papers.
 
-## Run the first rating round
+## Run a rating round
 
-**Use one computer as the host**, so all ratings land in one database.
+For whoever owns the Supabase project. Your `jobs/.env` holds the owner's connection line, so these commands act on the **shared** database.
 
-1. **Update the papers** first, not during the round: `uv run florilegium daily`.
-2. **Start the page:** `uv run florilegium serve --lan`. It prints an address such as `http://192.168.1.20:8017`.
-3. **Send that address** to everyone on the same Wi-Fi. Phones work. Keep the host computer awake.
-4. **Each person** enters their own name, chooses fields, taps at least three papers, and rates up to 40. It takes about ten minutes. Entering the same name later continues where they stopped.
-5. **Do not compare notes** until everyone has finished. The test is blind.
-6. **See the results** on the host: `uv run florilegium report`.
+1. **Update the papers** before the round, not during it: `uv run florilegium daily`
+2. **Create the friends' login:** `uv run florilegium friends-login`. It saves `data/friends.env`. Send that file privately, never through GitHub. Running the command again replaces the password for everyone.
+3. **Wait for everyone**, then see the results: `uv run florilegium report`
+4. **Close the round:** `uv run florilegium friends-login --off`. Ratings are kept.
+
+The friends' login can read papers and save ratings. It cannot delete anything, or see which list a paper came from. It can change other people's ratings, so share it only with people you trust.
 
 We move on to building the app if, among people who finished:
 
 - more than half gave our ranking **at least 4 more** "would open" marks out of 20 than the newest-first list, and
 - everyone gave our ranking **at least 8 of 20**.
 
-Good to know:
-
-- The page has no passwords. Anyone on the Wi-Fi with the address can join, so stop it with `Ctrl+C` afterwards.
-- University and office Wi-Fi often stops devices from reaching each other. Use a phone hotspot, or take turns on the host computer with plain `serve` at http://127.0.0.1:8017.
-- Someone far away can set up their own copy and send you the output of `report`. Apply the two rules by hand.
-
-**Back up the ratings** when the round ends. Keep the file private; this repository is public.
+**Back up the ratings** when the round ends (needs Docker). Keep the file private; this repository is public.
 
 ```
-docker exec florilegium-db pg_dump -U postgres -n local -f /tmp/ratings.sql postgres
-docker cp florilegium-db:/tmp/ratings.sql data/ratings.sql
+docker run --rm --env-file .env supabase/postgres:17.12.0.013 sh -c 'pg_dump "$DATABASE_URL" -n local' > data/ratings.sql
 ```
+
+If everyone is on your Wi-Fi, they can skip the setup: run `uv run florilegium serve --lan` and send them the address it prints. That page has no password, so stop it when you finish.
 
 ## Work on the code
 
@@ -150,7 +164,7 @@ docker cp florilegium-db:/tmp/ratings.sql data/ratings.sql
 | `jobs/florilegium/embed.py` | Turning text into vectors, so similar papers can be found |
 | `jobs/florilegium/blindtest.py`, `server.py`, `static/` | Rating page, for milestone 0 only |
 
-Run the tests from `jobs/`. They use a temporary database, so your papers and ratings are safe. The second line needs [Node](https://nodejs.org).
+Run the tests from `jobs/`, with Docker running. They use a temporary database on your computer, never Supabase, so papers and ratings are safe. The second line needs [Node](https://nodejs.org).
 
 ```
 uv run pytest
@@ -172,13 +186,14 @@ Three rules to keep:
 
 | You see | Do this |
 |---|---|
+| `password authentication failed` | Ask for the current `friends.env`; the login may have been replaced or switched off |
 | `Cannot connect to the Docker daemon` | Open Docker Desktop and wait until it says it is running |
-| `connection refused` on port 54329 | `docker compose up -d`, then wait for `healthy` |
+| `connection refused` on port 54329 | If you are rating, your `.env` file is missing from `jobs/`. If you are developing, run `docker compose up -d` and wait for `healthy` |
 | `relation "papers" does not exist` | `uv run florilegium migrate` |
 | `duplicate key` while loading `papers.dump` | The tables already have papers, so you can skip this step |
 | `STOPPED: OpenAlex's free daily budget is used up` | Wait for the time shown and run it again. Finished pages are saved |
 | `ALERT: No new papers since...` | Normal around holidays. Otherwise check [arXiv's status](https://status.arxiv.org) |
-| Friends cannot open the page | Check that you used `--lan`, that you share the same Wi-Fi, and that your firewall allows it |
+| Friends on your Wi-Fi cannot open the page | Check that you used `--lan`, that you share the same Wi-Fi, and that your firewall allows it |
 
 To look inside the database: `docker exec -it florilegium-db psql -U postgres`
 
