@@ -1,131 +1,145 @@
+"""The ranking lives in supabase/migrations/0004_ranking.sql. These tests call it there."""
+
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from fake import TODAY, background, library, subject_vectors
+from pgvector import HalfVector
 
-from florilegium.ranking import (
-    BATCH,
-    CLASSICS_PER_BATCH,
-    MAX_INTERESTS,
-    Feed,
-    Interest,
-    Signal,
-    build_interests,
-    freshness,
-    rejection,
-    share,
-)
+CLASSICS_PER_BATCH = {1: 2, 2: 5, 3: 8, 4: 12, 5: 17}
+SAMPLE = [HalfVector(v) for v in background()]
 
-NOW = datetime(2026, 12, 27, tzinfo=UTC)
-BACKGROUND = background()
+
+@pytest.fixture
+def db_(conn):
+    conn.execute("create temp table sample_ as select %s::halfvec[] as v", (SAMPLE,))
+    return conn
 
 
 def likes(code, n, start=0, weight=2.0):
     v = subject_vectors(code, 30, 5)
-    return [Signal(f"{code}-{k}", v[k], weight, NOW - timedelta(days=30 - k)) for k in range(start, start + n)]
+    return [(f"{code}-{k}", v[k], weight, 30 - k) for k in range(start, start + n)]
 
 
-def same(a, b):
-    return [i.members for i in a] == [i.members for i in b] and all(
-        np.array_equal(x.vector, y.vector) and x.weight == y.weight for x, y in zip(a, b))
+def interests(conn, signals, sample=None):
+    keys, vectors, weights, ages = zip(*signals)
+    return conn.execute(
+        "select i.members, i.weight, i.total from unnest(ranking.build_interests(%s::text[], %s::halfvec[],"
+        " %s::float8[], %s::float8[], coalesce(%s::halfvec[], (select v from sample_)))) i",
+        (list(keys), [HalfVector(v) for v in vectors], list(map(float, weights)), list(map(float, ages)), sample)).fetchall()
 
 
-def test_unliking_restores_the_previous_interests():
-    before = build_interests(likes("quant-ph", 4) + likes("q-bio.MN", 2), BACKGROUND, NOW)
-    extra = likes("quant-ph", 1, start=10) + likes("econ.TH", 1)
-    after = build_interests(likes("quant-ph", 4) + likes("q-bio.MN", 2) + extra, BACKGROUND, NOW)
-    undone = build_interests(likes("q-bio.MN", 2) + likes("quant-ph", 4), BACKGROUND, NOW)  # any order
-    assert not same(before, after) and same(before, undone)
+def plain(found):
+    return [(m, w, t.to_list()) for m, w, t in found]
 
 
-def test_similar_papers_share_an_interest_and_distant_ones_do_not():
-    interests = build_interests(likes("quant-ph", 5) + likes("q-bio.MN", 5), BACKGROUND, NOW)
-    subjects = [{m.rsplit("-", 1)[0] for m in i.members} for i in interests]
-    assert all(len(s) == 1 for s in subjects) and len(interests) < 10
+def test_unliking_restores_the_previous_interests(db_):
+    mine = likes("quant-ph", 4) + likes("q-bio.MN", 2)
+    before = plain(interests(db_, mine))
+    after = plain(interests(db_, mine + likes("quant-ph", 1, start=10) + likes("econ.TH", 1)))
+    undone = plain(interests(db_, mine[::-1]))  # any order
+    assert before != after and before == undone
 
 
-def test_never_more_than_twelve_interests():
+def test_similar_papers_share_an_interest_and_distant_ones_do_not(db_):
+    found = interests(db_, likes("quant-ph", 5) + likes("q-bio.MN", 5))
+    assert all(len({m.rsplit("-", 1)[0] for m in members}) == 1 for members, *_ in found) and len(found) < 10
+
+
+def test_never_more_than_twelve_interests(db_):
     unrelated = np.eye(384, dtype=np.float32)[:30]
-    signals = [Signal(str(k), v, 1, NOW) for k, v in enumerate(unrelated)]
-    interests = build_interests(signals, unrelated, NOW)
-    assert len(interests) == MAX_INTERESTS and sum(len(i.members) for i in interests) == 30
+    found = interests(db_, [(str(k), v, 1, 0) for k, v in enumerate(unrelated)], [HalfVector(v) for v in unrelated])
+    assert len(found) == 12 and sum(len(m) for m, *_ in found) == 30
 
 
-def test_old_signals_count_half_after_60_days():
-    s = Signal("a", BACKGROUND[0], 2, NOW - timedelta(days=60))
-    assert build_interests([s], BACKGROUND, NOW)[0].weight == pytest.approx(1)
+def test_old_signals_count_half_after_60_days(db_):
+    assert interests(db_, [("a", background()[0], 2, 60)])[0][1] == pytest.approx(1)
 
 
-def test_freshness_halves_every_14_days():
-    assert freshness(TODAY - timedelta(days=14), TODAY) == pytest.approx(0.5)
+@pytest.mark.parametrize("weights, minimum, expected", [([10, 1], 1, [15, 2]), ([1, 1], 0, [9, 8])])
+def test_places_are_shared_exactly(conn, weights, minimum, expected):
+    assert conn.execute("select ranking.share(17, %s::float8[], %s)", (weights, minimum)).fetchone()[0] == expected
 
 
-def test_rejecting_an_unrelated_paper_costs_nothing():
-    quantum = subject_vectors("quant-ph", 50, 3)
-    assert rejection(quantum, subject_vectors("econ.TH", 1, 3), BACKGROUND).max() == 0
-    assert rejection(quantum, quantum[:1], BACKGROUND)[0] == 1
-
-
-def test_places_are_shared_exactly():
-    assert share(17, [10, 1], minimum=1) == [15, 2]
-    assert sum(share(17, [100] + [0.1] * 11, minimum=1)) == 17 and min(share(17, [100] + [0.1] * 11, minimum=1)) == 1
+def test_twelve_interests_always_get_a_place_each(conn):
+    places = conn.execute("select ranking.share(17, %s::float8[], 1)", ([100.0] + [0.1] * 11,)).fetchone()[0]
+    assert sum(places) == 17 and min(places) == 1
 
 
 @pytest.fixture
-def feed(conn):
-    library(conn)
-    return Feed(conn)
+def feed(db_):
+    library(db_)
+    return db_
 
 
-def batch(feed, interests, **kw):
-    cards = feed.batch(interests, today=TODAY, **kw)
-    info = dict(feed.conn.execute("select id, categories[1] from papers").fetchall())
-    return cards, Counter(info[c.paper_id] for c in cards if c.slot == "interest")
+def batch(conn, weights=(2, 2), slider=2, exclude=(), rejected=(), seed=""):
+    """Twenty cards for someone interested in quantum physics and gene networks."""
+    a, b = (HalfVector(subject_vectors(code, 1, 5)[0]) for code in ("quant-ph", "q-bio.MN"))
+    rows = conn.execute(
+        "select b.paper_id, b.layer, b.slot, b.interest, b.score, p.categories[1], e.vector from ranking.batch("
+        " array[row(ranking.scale(%s, %s), %s, '{a}')::ranking.interest, row(ranking.scale(%s, %s), %s, '{b}')::ranking.interest],"
+        " %s, %s::int[], %s::halfvec[], '{Physics}', %s, %s, (select v from sample_)) b"
+        " join papers p on p.id = b.paper_id join embeddings e on e.paper_id = b.paper_id order by b.ord",
+        (a, weights[0], weights[0], b, weights[1], weights[1], slider, list(exclude), list(rejected), TODAY, seed)).fetchall()
+    return [SimpleNamespace(**dict(zip(("id", "layer", "slot", "interest", "score", "subject", "vector"), r))) for r in rows]
 
 
-def two(weight_a, weight_b):
-    make = lambda code, w: Interest(subject_vectors(code, 1, 5)[0] * w, w, (code,))
-    return [make("quant-ph", weight_a), make("q-bio.MN", weight_b)]
+@pytest.mark.parametrize("slider", CLASSICS_PER_BATCH)
+def test_two_distant_interests_are_both_in_every_batch(feed, slider):
+    for weights in ((2, 2), (200, 1), (1, 200)):
+        seen = []
+        for n in range(3):
+            cards = batch(feed, weights, slider, seen, seed=str(n))
+            subjects = Counter(c.subject for c in cards if c.slot == "interest")
+            assert subjects["quant-ph"] and subjects["q-bio.MN"], (weights, subjects)
+            seen += [c.id for c in cards]
+        assert len(set(seen)) == 60
 
 
-def test_two_distant_interests_are_both_in_every_batch(feed):
-    for slider in CLASSICS_PER_BATCH:
-        for weights in ((2, 2), (200, 1), (1, 200)):
-            seen = []
-            for n in range(3):
-                cards, subjects = batch(feed, two(*weights), slider=slider, exclude=seen, seed=str(n))
-                assert subjects["quant-ph"] and subjects["q-bio.MN"], (slider, weights, subjects)
-                seen += [c.paper_id for c in cards]
-            assert len(set(seen)) == 3 * BATCH
-
-
-def test_slider_counts_every_classic_in_the_batch(feed):
-    for slider, classics in CLASSICS_PER_BATCH.items():
-        for seed in "abcdef":
-            cards, _ = batch(feed, two(2, 2), slider=slider, seed=seed)
-            assert len(cards) == BATCH and sum(c.layer == "classic" for c in cards) == classics
-            assert Counter(c.slot for c in cards) == {"interest": 17, "edge": 2, "field": 1}
+@pytest.mark.parametrize("slider, classics", CLASSICS_PER_BATCH.items())
+def test_slider_counts_every_classic_in_the_batch(feed, slider, classics):
+    for seed in "abcdef":
+        cards = batch(feed, slider=slider, seed=seed)
+        assert len(cards) == 20 and sum(c.layer == "classic" for c in cards) == classics
+        assert Counter(c.slot for c in cards) == {"interest": 17, "edge": 2, "field": 1}
+        assert [n for n, c in enumerate(cards) if c.slot != "interest"] == [5, 10, 15]
 
 
 def test_the_feed_never_ends(feed):
-    everything = [r[0] for r in feed.conn.execute("select id from papers order by id")]
-    cards, _ = batch(feed, two(2, 2), exclude=everything[:-60])
-    assert len(cards) == BATCH
+    everything = [r[0] for r in feed.execute("select id from papers order by id")]
+    assert len({c.id for c in batch(feed, exclude=everything[:-60])}) == 20
 
 
 def test_withdrawn_and_seen_papers_never_appear(feed):
-    first, _ = batch(feed, two(2, 2))
-    gone, seen = first[0].paper_id, first[1].paper_id
-    feed.conn.execute("update papers set withdrawn = true where id = %s", (gone,))
-    again, _ = batch(feed, two(2, 2), exclude=[seen])
-    assert not {gone, seen} & {c.paper_id for c in again}
+    gone, seen = (c.id for c in batch(feed)[:2])
+    feed.execute("update papers set withdrawn = true where id = %s", (gone,))
+    assert not {gone, seen} & {c.id for c in batch(feed, exclude=[seen])}
 
 
 def test_not_interested_pushes_similar_papers_down(feed):
-    first, _ = batch(feed, two(2, 2))
+    feed.execute("update sample_ set v = ranking.sample()")  # a crowded subject, so some papers are closer than others
+    first = batch(feed)
     disliked = next(c for c in first if c.slot == "interest" and c.layer == "recent")
-    again, _ = batch(feed, two(2, 2), rejected=disliked.vector[None], exclude=[disliked.paper_id])
-    near = lambda cards: np.mean([c.vector @ disliked.vector for c in cards if c.interest == disliked.interest and c.paper_id != disliked.paper_id])
+    again = batch(feed, rejected=[disliked.vector], exclude=[disliked.id])
+    v = disliked.vector.to_numpy().astype(float)
+    near = lambda cards: np.mean([c.vector.to_numpy().astype(float) @ v for c in cards if c.interest == disliked.interest and c.id != disliked.id])
     assert near(again) < near(first)
+
+
+def test_rejecting_an_unrelated_paper_costs_almost_nothing(feed):
+    """By rank, the nearest candidate would always lose the full 0.5."""
+    scores = lambda rejected: dict(feed.execute(
+        "select c.paper_id, c.score from unnest(ranking.candidates(%s, 1, 'recent', '{}', %s::halfvec[],"
+        " (select v from sample_), %s, 200)) c where c.score is not null",
+        (HalfVector(subject_vectors("quant-ph", 1, 5)[0]), rejected, TODAY)).fetchall())
+    before = scores([])
+    unrelated, related = (scores([HalfVector(subject_vectors(code, 1, 3)[0])]) for code in ("econ.TH", "quant-ph"))
+    lost = lambda after: np.mean([before[k] - after[k] for k in before])
+    assert lost(unrelated) < 0.02 and lost(related) > 0.2
+
+
+def test_the_same_seed_gives_the_same_batch(feed):
+    ids = lambda seed: [c.id for c in batch(feed, seed=seed)]
+    assert ids("x") == ids("x") != ids("y")

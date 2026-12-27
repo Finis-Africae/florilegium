@@ -71,6 +71,7 @@ def migrate(dsn: str | None = None) -> list[str]:
                 conn.execute("insert into supabase_migrations.schema_migrations values (%s, %s, %s)",
                              (version, [f.read_text()], name))
                 applied.append(f.name)
+        load_categories(conn)
     return applied
 
 
@@ -79,13 +80,14 @@ def total_bytes(conn) -> int:
     return conn.execute("select sum(pg_database_size(oid))::bigint from pg_database").fetchone()[0]
 
 
-def friends_login(conn, password: str | None) -> None:
-    """Give the limited login a password, or switch it off with None."""
-    from psycopg import sql
+def load_categories(conn) -> None:
+    """categories.json is the source; the table lets the ranking and the page use it."""
+    from .categories import CATEGORIES
 
-    if password is None:
-        conn.execute("alter role tester nologin password null")
-    else:  # send only the hash, so the password never appears in the server's logs
-        hashed = conn.pgconn.encrypt_password(password.encode(), b"tester", b"scram-sha-256").decode()
-        conn.execute(sql.SQL("alter role tester login password {}").format(sql.Literal(hashed)))
-    conn.commit()
+    rows = [(code, c["code"], c["group"], c["name"], c["description"])
+            for c in CATEGORIES for code in [c["code"], *c.get("also", [])]]
+    with conn.cursor() as cur:
+        cur.executemany(
+            "insert into categories values (%s, %s, %s, %s, %s) on conflict (code) do update set"
+            " (canonical, group_name, name, description) ="
+            " (excluded.canonical, excluded.group_name, excluded.name, excluded.description)", rows)

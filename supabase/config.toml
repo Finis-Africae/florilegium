@@ -1,0 +1,6 @@
+# For Supabase's command line. Only what differs from the defaults.
+# Do not run `supabase config push`: it would overwrite the hosted project's settings with defaults.
+project_id = "florilegium"
+
+[functions.add-starts]
+verify_jwt = false   # the function checks who is calling itself, which also works with the new keys

@@ -1,6 +1,6 @@
 // node --test tests/math.test.js   (MATH_SAMPLE=file.json checks more abstracts)
 const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path");
-const STATIC = path.join(__dirname, "../florilegium/static");
+const STATIC = path.join(__dirname, "../../web");
 const katex = require(path.join(STATIC, "katex/katex.min.js"));
 const { render } = require(path.join(STATIC, "math.js"));
 const words = (html) => html.replace(/<annotation[\s\S]*?<\/annotation>/g, "").replace(/<[^>]*>/g, "").trim();
