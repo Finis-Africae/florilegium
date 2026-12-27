@@ -1,0 +1,12 @@
+# Local database for milestone 0. Same image Supabase runs, so sizes match what they would count.
+services:
+  db:
+    image: supabase/postgres:17.12.0.013
+    container_name: florilegium-db
+    ports: ["127.0.0.1:54329:5432"]
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes: ["florilegium-db:/var/lib/postgresql/data"]
+volumes:
+  florilegium-db:
+    name: florilegium-db
