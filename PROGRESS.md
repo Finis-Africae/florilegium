@@ -8,10 +8,10 @@ What we have built, what comes next, and every change from [DESIGN.md](DESIGN.md
 
 Waiting for, in this order:
 
-1. [ ] **Turn on anonymous sign-ins** in Supabase (Authentication, Sign In / Providers). Until then nobody can join.
-2. [ ] **Deploy the topic function** (`add-starts`). Until then the "Anything specific?" box says it is not available. Needs `npx supabase login` once.
-3. [ ] Take the live test once, from start to finish
-4. [ ] Create the invite link and send it
+1. [x] Turn on anonymous sign-ins in Supabase
+2. [x] Deploy the topic function (`add-starts`)
+3. [x] Take the live test from start to finish, with a topic and an arXiv link
+4. [x] Create the invite link: 20 people, until January 26, 2027. Only its hash is stored, so ask the owner for it
 5. [ ] Collect ratings. One person has finished
 6. [ ] Decide with the rule in section 7.5: go to milestone 1, or tune the ranking and repeat
 
@@ -26,10 +26,10 @@ Done:
 - [x] Embeddings for every paper, matching Supabase's own model
 - [x] Daily job, safe to repeat: re-reading 16,182 real records changed nothing
 - [x] Ranking (section 7), in the database
-- [x] Shared Supabase project: 337 MB of the free 500
+- [x] Shared Supabase project: 352 MB of the free 500
 - [x] Blind rating page on GitHub Pages, no installation needed
 - [x] Papers as a [download](https://github.com/Finis-Africae/florilegium/releases/tag/papers-2026-12-27) for developers
-- [x] Tests: 105 in Python, 6 in JavaScript
+- [x] Tests: 109 in Python, 6 in JavaScript
 
 To do: the list above, then clean up:
 
@@ -82,6 +82,7 @@ All on December 27, 2026.
 6. **Built a local rating page.** The first person rated 40 papers: ours 16 of 20, newest-first 19 of 20.
 7. **Moved to Supabase**, because testers are not in one place. At first friends ran the page themselves with a limited database password.
 8. **Replaced that with a public page**, because asking people to install tools costs ratings, and it is how the app will work anyway. The ranking moved from Python into the database. Both versions gave the same 20 cards in the same order for 120 of 120 simulated people before the Python one was removed.
+9. **Tested it live and fixed the speed.** Choosing cards went from 48 seconds to 3 (see Speed).
 
 ## How it works
 
@@ -96,12 +97,14 @@ arXiv, OpenAlex --> jobs/ (Python) --> Supabase: papers, embeddings
 **Who can do what.** The key in `web/api.js` is public on purpose. What protects the data:
 
 - With the key alone, anyone can read the category list. Nothing else.
-- With the key and an anonymous sign-in, a person can call six functions, which only touch their own rows. Without an invite they get an error.
+- With the key and an anonymous sign-in, a person can call seven functions, which only touch their own rows. Without an invite they get an error.
 - `local` (ratings) and `ranking` cannot be reached through the public API.
 - Every table in `public` has row-level security **and** no permissions unless a migration grants them.
 - Invite codes are stored only as hashes. Each one limits how many people can join, and until when.
 - Nothing sent to the page says which list a paper came from.
 - The owner's database password is only in `jobs/.env`, which Git ignores.
+
+**Checked on December 27, 2026.** Acting as a stranger inside the database, 76 of 76 attempts to read, change, delete, or skip the invite were blocked. So were all attempts through the public API with a real anonymous account. Supabase's own check (`npx supabase db advisors --remote=<project>`) shows no errors. Its warnings say that signed-in people can call our test functions, which is intended.
 
 ## Storage
 
@@ -109,28 +112,36 @@ Measured on our Supabase project, December 27, 2026. Its own files count toward 
 
 | | MB |
 |---|---|
-| 104,068 papers with search and embeddings | 309 |
+| 104,068 papers with search and embeddings | 324 |
 | Supabase itself | 28 |
-| **Total** | **337** |
+| **Total** | **352** |
 | Wear from daily adding and removing (5% after 60 simulated days) | +15 |
-| **Expected in steady use** | **about 350** |
+| **Expected in steady use** | **about 367** |
 
 - Our limit is 400. At 500 Supabase stops accepting writes.
 - Above 400, the daily job shortens the recent window by 5 days per run (never below 30) and fails on purpose, so GitHub emails us.
-- Two ways to make room: a 45-day window frees about 60 MB; storing `layer` in the two spare bytes of each `embeddings` row would let us drop an index.
+- A 45-day window would free about 60 MB.
 - **Never run `VACUUM FULL papers` on the hosted project.** Its temporary copy took us to 561 MB locally. Plain `VACUUM` is safe.
 
 ## Speed
 
-Measured on the free plan, with the public functions:
+Measured through the live page on the free plan:
 
-| Step | After a quiet period | Warm |
-|---|---|---|
-| Papers to tap | 3 to 7 s | 0.3 s |
-| Choosing 40 cards | 7 to 13 s | about 3 s |
-| Saving a rating | 0.1 s | 0.1 s |
+| Step | Time |
+|---|---|
+| Papers to tap | 0.5 s |
+| Adding a topic or an arXiv link | about 1 s |
+| Choosing 40 cards | 2 to 3 s; 10 s when three people start together; up to 20 s after a quiet period |
+| Saving a rating | 0.2 s |
 
-One search over all recent papers takes 0.2 seconds once the embeddings are in memory, and about 7 when they are not. The free plan has 500 MB of memory, and Postgres does not hold on to large tables it scans. That is fine once per tester, but **not for a feed**. Ideas for milestone 1: load embeddings into memory when the app opens (`pg_prewarm`), prepare the next batch in advance, or search only part of the recent papers.
+**The free plan has 500 MB of memory, and that is the limit that matters.** The papers table (160 MB) does not fit, and reading it made the first live test take 48 seconds and the second one fail. Migration 0007 fixed that:
+
+- The ranking reads only `embeddings` and small indexes. A test fails if it ever goes back to the papers table.
+- The fixed sample of 2,000 papers is stored, not rebuilt for each person.
+- The page calls `warm_up` while people tap papers.
+- If a connection drops, the database keeps working and the page picks up the result.
+
+Still to solve for the app's feed: several people at once. Ideas: prepare the next batch in advance, or search all of a person's interests in one pass.
 
 ## Changes from the design
 
@@ -164,7 +175,7 @@ One search over all recent papers takes 0.2 seconds once the embeddings are in m
 
 - **arXiv is the only source of papers.** Its limit is one request every three seconds for all our machines together, so speed comes from bigger requests: 1,300 changed records each, or 1,000 papers by ID when sent by POST. Every request takes a lock stored in the database.
 - **OpenAlex only supplies citation counts.** Without a key it allows 1,000 requests a day, shared by everyone on the same network. A run uses about 880. Do not run it twice in a day from an empty cache.
-- **The ranking exists once**, in `supabase/migrations/0004_ranking.sql`. To change it, add a migration that replaces the function. Its random choices come from a seed, so any batch can be reproduced.
+- **The ranking exists once**, in `supabase/migrations/0004_ranking.sql`, with three functions replaced in `0007`. To change it, add a migration that replaces the function. Its random choices come from a seed, so any batch can be reproduced.
 - **No PyTorch.** Apple computers use MLX (59 papers a second on an M1); everything else uses Supabase's model file (about 10 a second).
 - **The local database is Supabase's own Postgres image**, so sizes and behavior match.
 - **`jobs/.env` decides the database.** With it, commands use Supabase; without it, Docker. Tests always use Docker.
@@ -187,6 +198,7 @@ One search over all recent papers takes 0.2 seconds once the embeddings are in m
 ## Traps we already fell into
 
 - Never run `supabase config push`. It would replace the hosted settings with defaults.
+- Time things on Supabase, not on a laptop. The same search took 0.1 seconds here and 48 there.
 - Supabase gives the public API full permissions on new tables. Migration 0006 turned that off; keep it off.
 - Logins in Postgres belong to the whole server, not one database. Tests that change them must take turns.
 - Rewriting rows leaves dead space that never shrinks by itself. Write each row once.

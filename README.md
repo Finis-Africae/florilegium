@@ -138,6 +138,7 @@ docker run --rm --env-file .env supabase/postgres:17.12.0.013 sh -c 'pg_dump "$D
 |---|---|
 | `supabase/migrations/0004_ranking.sql` | **The ranking:** interests, scoring, and choosing 20 cards |
 | `supabase/migrations/0005_public_blind_test.sql` | The functions the page may call |
+| `supabase/migrations/0007_stay_in_memory.sql` | Newer versions of the search functions, made for the free plan |
 | `supabase/migrations/` (the rest) | Tables, indexes, and permissions |
 | `supabase/functions/add-starts/` | Turns typed topics and arXiv links into starting points |
 | `jobs/florilegium/ingest.py`, `arxiv.py` | Daily job and the arXiv request limit |
@@ -157,7 +158,7 @@ uvx ruff check florilegium tests
 
 **To change the page,** edit `web/` and open it with `python3 -m http.server 8030 -d ../web`. It talks to the real Supabase project, so join with a test name and tell the owner to remove it. To publish: `../web/publish.sh`.
 
-**To change the topic function,** edit it and run `npx supabase functions deploy add-starts --project-ref jowlyzcfmfkrtmipsurf --use-api` from the main folder. Needs `npx supabase login` and access to the project.
+**To change the topic function,** edit it and run `npx supabase functions deploy add-starts --remote=jowlyzcfmfkrtmipsurf --use-api` from the main folder. Needs `npx supabase login` and access to the project.
 
 1. Make a branch, change one thing, and run the tests.
 2. If you change a decision or finish a step, update PROGRESS.md in the same branch.

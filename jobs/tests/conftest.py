@@ -2,7 +2,6 @@ import os
 
 import psycopg
 import pytest
-
 from florilegium import db
 
 NAME = f"florilegium_test_{os.getpid()}"  # one each, so test files can run side by side
@@ -37,7 +36,7 @@ def dsn():
 def conn(dsn, monkeypatch):
     monkeypatch.setattr(db, "total_bytes", lambda _: 100e6)  # the real one counts every local database
     with db.connect(dsn) as c:
-        c.execute("truncate papers, embeddings, local.testers, local.invites restart identity cascade")
+        c.execute("truncate papers, embeddings, local.testers, local.invites, ranking.sample_vectors restart identity cascade")
         c.execute("delete from job_state where name <> 'arxiv_lock'")
         c.execute("update job_state set updated_at = 'epoch'")
         c.commit()

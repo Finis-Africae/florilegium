@@ -4,6 +4,7 @@ from collections import Counter
 from types import SimpleNamespace
 
 import numpy as np
+import psycopg
 import pytest
 from fake import TODAY, background, library, subject_vectors
 from pgvector import HalfVector
@@ -143,3 +144,26 @@ def test_rejecting_an_unrelated_paper_costs_almost_nothing(feed):
 def test_the_same_seed_gives_the_same_batch(feed):
     ids = lambda seed: [c.id for c in batch(feed, seed=seed)]
     assert ids("x") == ids("x") != ids("y")
+
+
+def test_the_stored_sample_is_the_same_as_the_computed_one(feed):
+    computed = feed.execute("select ranking.sample()::text").fetchone()[0]
+    feed.execute("select ranking.refresh_sample()")
+    assert feed.execute("select count(*) from ranking.sample_vectors").fetchone()[0] == 2000
+    assert feed.execute("select ranking.sample()::text").fetchone()[0] == computed
+
+
+def test_a_small_library_stores_no_sample(conn):
+    conn.execute("select ranking.refresh_sample()")
+    assert conn.execute("select count(*) from ranking.sample_vectors").fetchone()[0] == 0
+
+
+def test_the_search_never_reads_the_papers_table(feed):
+    """On the free plan that table does not fit in memory, and reading it took the page past its time limit."""
+    feed.commit()
+    with psycopg.connect(feed.info.dsn, password="postgres", autocommit=True) as c:
+        c.execute("vacuum (analyze) papers")
+    query = """explain select e.paper_id, p.published_at, p.influence, e.vector <#> %s from embeddings e join papers p
+        on p.id = e.paper_id where p.layer = 'recent' and not p.withdrawn order by 4 limit 600"""
+    plan = "\n".join(r[0] for r in feed.execute(query, (HalfVector(subject_vectors("quant-ph", 1, 5)[0]),)))
+    assert "Index Only Scan using papers_layer" in plan, plan

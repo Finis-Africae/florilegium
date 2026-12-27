@@ -8,7 +8,6 @@ from uuid import uuid4
 import psycopg
 import pytest
 from fake import library
-
 from florilegium import report
 
 
@@ -157,14 +156,14 @@ def test_a_new_table_starts_closed(conn):
 
 
 @pytest.mark.parametrize("call", ["test_status()", "test_picks(0, '{}')", "build_test('{}', 2)", "test_cards()",
-                                  "join_test('code', 'x', '{}')", "rate_card(0, true, false)"])
+                                  "join_test('code', 'x', '{}')", "rate_card(0, true, false)", "warm_up()"])
 def test_signing_in_is_required(test, call):
     assert "permission denied" in refused(test, None, f"select {call}", role="anon")
 
 
 def test_someone_who_has_not_joined_gets_nothing(test):
     take_test(test)
-    for call in ("test_picks(0, '{}')", "build_test('{}', 2)", "test_cards()", "rate_card(0, true, false)"):
+    for call in ("test_picks(0, '{}')", "build_test('{}', 2)", "test_cards()", "rate_card(0, true, false)", "warm_up()"):
         assert "invite link" in refused(test, uuid4(), f"select {call}")
 
 

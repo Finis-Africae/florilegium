@@ -45,11 +45,25 @@ async function fields() {
   });
 }
 
+// Choosing can outlast a connection on the free plan. The database keeps working, so check back.
+async function build(args) {
+  try { return await API.call("build_test", args); } catch (e) {
+    if (e.status && e.status < 500) throw e; // a real answer, such as "Open your invite link first."
+    for (const end = Date.now() + 150_000; Date.now() < end;) {
+      await new Promise((done) => setTimeout(done, 4000));
+      const me = await API.call("test_status").catch(() => ({}));
+      if (me.cards) return;
+    }
+    throw new Error("This is taking too long. Wait a minute and try again.");
+  }
+}
+
 const pickHtml = (p) => `<button class="pick" aria-pressed="false" data-id="${p.id}"><span>${math(p.title)}</span><small>${math(p.abstract)}</small></button>`;
 
 async function picks() {
   const first = await API.call("test_picks", { page: 0, shown: [] });
   state.shown = first.map((p) => p.id); scrollTo(0, 0);
+  API.call("warm_up").catch(() => {}); // not waited for: it only makes the next step faster
   app.innerHTML = `<h1>Tap what looks interesting</h1>
     <p class="note">At least three, if you can. This matters more than the fields you chose.</p>
     <div id="list">${first.map(pickHtml).join("")}</div><div class="row"><button id="more">Show 12 more</button></div>
@@ -73,7 +87,7 @@ async function picks() {
       $("text").value = ""; // already saved, so a second try does not send them again
       if (not_found.length) alert(`These links were not found on arXiv and were skipped:\n${not_found.join("\n")}`);
     }
-    await API.call("build_test", { paper_ids: [...state.tapped], slider: +document.querySelector("[name=slider]:checked").value });
+    await build({ paper_ids: [...state.tapped], slider: +document.querySelector("[name=slider]:checked").value });
     await rating();
   });
 }

@@ -225,3 +225,4 @@ __marimo__/
 # Florilegium
 .DS_Store
 jobs/data/
+supabase/.temp/

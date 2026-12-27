@@ -29,6 +29,9 @@ def cmd_daily(args):
     with db.connect() as conn:
         start = time.time()
         r = run_daily(conn, arxiv, embed)
+        if not conn.execute("select exists (select 1 from ranking.sample_vectors)").fetchone()[0]:
+            conn.execute("select ranking.refresh_sample()")
+        conn.commit()
         if args.licenses:
             print(f"licenses added: {backfill_licenses(conn, arxiv, args.licenses):,}")
         print(f"{r} in {time.time() - start:.0f}s, {arxiv.requests} arXiv requests")
@@ -49,6 +52,8 @@ def cmd_classics(_):
         except BudgetSpent as e:
             sys.exit(f"STOPPED: {e}")
         print(f"embedded {embed_missing(conn):,}")
+        conn.execute("select ranking.refresh_sample()")
+        conn.commit()
 
 
 def cmd_invite(args):
