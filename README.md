@@ -67,23 +67,31 @@ uv run florilegium migrate
 
 `migrate` creates the empty tables. Now fill them one of two ways.
 
-### Option A: load a teammate's papers (about a minute)
+### Option A: download our papers (a few minutes)
 
-Ask for `papers.dump` (213 MB) and put it in `jobs/data/`. Load it only into empty tables:
+The [papers release](https://github.com/Finis-Africae/florilegium/releases/tag/papers-2026-12-27) has everything already loaded and embedded (213 MB). From `jobs/`, with empty tables:
 
 ```
+curl -L --create-dirs -o data/papers.dump https://github.com/Finis-Africae/florilegium/releases/download/papers-2026-12-27/papers.dump
 docker cp data/papers.dump florilegium-db:/tmp/papers.dump
 docker exec florilegium-db pg_restore -U postgres -d postgres --data-only /tmp/papers.dump
+uv run florilegium daily
 ```
 
-It holds papers only, never ratings. To make a new one:
+The last line adds papers newer than the file and takes about 6 minutes. In Windows PowerShell, write `curl.exe` instead of `curl`.
+
+<details>
+<summary>Publishing a newer file (maintainers)</summary>
+
+The file holds papers only, never ratings. Use the current date in the name, then update the links above.
 
 ```
 docker exec florilegium-db pg_dump -U postgres -Fc --data-only -t papers -t embeddings -f /tmp/papers.dump postgres
 docker cp florilegium-db:/tmp/papers.dump data/papers.dump
+gh release create papers-YYYY-MM-DD data/papers.dump --title "Papers, YYYY-MM-DD" --notes "Papers and embeddings for local development."
 ```
 
-It is too big for Git, so share it another way, such as Google Drive.
+</details>
 
 ### Option B: load everything from the source
 
@@ -106,7 +114,7 @@ You should see about 18,000 classics and 86,000 recent papers.
 
 **Use one computer as the host**, so all ratings land in one database.
 
-1. **Update the papers** first, not during the round: `uv run florilegium daily`. The first time after option A takes about 6 minutes.
+1. **Update the papers** first, not during the round: `uv run florilegium daily`.
 2. **Start the page:** `uv run florilegium serve --lan`. It prints an address such as `http://192.168.1.20:8017`.
 3. **Send that address** to everyone on the same Wi-Fi. Phones work. Keep the host computer awake.
 4. **Each person** enters their own name, chooses fields, taps at least three papers, and rates up to 40. It takes about ten minutes. Entering the same name later continues where they stopped.

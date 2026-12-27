@@ -75,6 +75,7 @@ Supabase counts its own 40 to 60 MB toward the free 500 MB, which the design did
 - **OpenAlex only supplies citation counts.** Without a key it allows 1,000 requests a day, shared by everyone on the same network. A run uses about 880 and saves each page, so it can resume. Do not run it twice in a day from an empty cache.
 - **No PyTorch.** Apple computers use MLX (59 papers a second on an M1); everything else uses Supabase's ONNX file (about 10 a second).
 - **The local database is Supabase's own Postgres image**, so sizes are comparable.
+- **Ready-made papers are a GitHub Release, not Git LFS.** Releases have no download limit; free LFS would stop at about 48 downloads a month.
 - **The blind page hides** dates, arXiv IDs, reasons, and list names. Results appear only in `florilegium report`, which also counts new papers separately, because the newest-first list has no classics.
 
 ## Known weaknesses
