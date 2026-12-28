@@ -106,24 +106,24 @@ All on December 27, 2026.
 ```
 arXiv, OpenAlex --> jobs/ (Python) --> Supabase: papers, embeddings
                                           |  ranking.* functions choose the cards
-                                          |  test_* functions, the only public way in
+                                          |  public functions (0005 test, 0008 app) are the only way in
                                           v
                     web/ (ratings) and apps/mobile (the app) --> the person's device
 ```
 
 **How the feed learns.** Each request rebuilds the person's interests from their current likes, saves, and starting points, then calls `ranking.batch`, the same function the blind test uses. The app collects actions (seen, liked, saved, and so on), keeps them on the device, and sends them in batches, always before asking for more papers. Sending the same batch twice changes nothing.
 
-**Who can do what.** The key in `web/api.js` is public on purpose. What protects the data:
+**Who can do what.** The key in `web/api.js` and `apps/mobile/src/data/api.ts` is public on purpose. What protects the data:
 
 - With the key alone, anyone can read the category list. Nothing else.
 - With the key and an anonymous sign-in, a person can call the functions listed in migrations 0005 and 0008, which only touch their own rows. Without an invite they get an error.
-- `local` (ratings) and `ranking` cannot be reached through the public API.
+- `local` (ratings), `ranking`, and `app` (internal helpers) cannot be reached through the public API.
 - Every table in `public` has row-level security **and** no permissions unless a migration grants them.
 - Invite codes are stored only as hashes. Each one limits how many people can join, and until when.
 - Nothing sent to the page says which list a paper came from.
 - The owner's database password is only in `jobs/.env`, which Git ignores.
 
-**Checked on December 27, 2026.** Acting as a stranger inside the database, 76 of 76 attempts to read, change, delete, or skip the invite were blocked. So were all attempts through the public API with a real anonymous account. Supabase's own check (`npx supabase db advisors --remote=<project>`) shows no errors. Its warnings say that signed-in people can call our test functions, which is intended. The app's functions and tables passed the same live check, and `jobs/tests/test_app.py` repeats it for every change.
+**Checked on December 27, 2026.** Acting as a stranger inside the database, 76 of 76 attempts to read, change, delete, or skip the invite were blocked. So were all attempts through the public API with a real anonymous account. Supabase's own check (`npx supabase db advisors --remote=<project>`) shows no errors. Its warnings say that signed-in people can call our test and app functions, which is intended. The app's functions and tables passed the same live check, and `jobs/tests/test_app.py` repeats it for every change.
 
 ## Storage
 
