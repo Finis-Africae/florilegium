@@ -1,6 +1,6 @@
-:root { color-scheme: light dark; --ink: light-dark(#23211d, #ece8df); --soft: light-dark(#6b665c, #a49e92);
-  --page: light-dark(#f6f3ec, #191815); --card: light-dark(#fffdf8, #23211d); --line: light-dark(#ddd7ca, #3b3832);
-  --accent: light-dark(#2f5d50, #8fc3b2); --on: light-dark(#fff, #14211d); }
+:root { color-scheme: only light; --ink: #23211d; --soft: #6b665c;
+  --page: #f6f3ec; --card: #fffdf8; --line: #ddd7ca;
+  --accent: #2f5d50; --on: #fff; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.55 Georgia, "Iowan Old Style", serif; }
 main { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem 8rem; }
@@ -10,6 +10,7 @@ button, input, textarea { font: inherit; color: inherit; }
 input[type=text], textarea { width: 100%; padding: .6rem .7rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
 button { cursor: pointer; padding: .6rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 button.main { background: var(--accent); color: var(--on); border-color: transparent; }
+a.button { padding: .6rem 1rem; border-radius: 8px; background: var(--accent); color: var(--on); text-decoration: none; }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 details { border-bottom: 1px solid var(--line); padding: .5rem 0; } summary { cursor: pointer; }
@@ -23,5 +24,5 @@ details { border-bottom: 1px solid var(--line); padding: .5rem 0; } summary { cu
 .bar { position: fixed; inset: auto 0 0; background: var(--page); border-top: 1px solid var(--line); padding: .75rem 1rem; }
 .bar > div { max-width: 42rem; margin: 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
 .bar label, .bar .back { grid-column: 1 / -1; font-size: .95rem; } progress { width: 100%; accent-color: var(--accent); }
-.row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; } .error { color: light-dark(#a02c1c, #f0a08f); }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; margin-top: 1rem; } .error { color: #a02c1c; }
 fieldset { border: 0; padding: 0; margin: .5rem 0; display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; }

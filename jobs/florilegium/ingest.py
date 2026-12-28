@@ -89,10 +89,16 @@ def save_papers(
     return added, updated
 
 
+def let_go(conn, leaving: str, params: tuple) -> int:
+    """Remove papers matching `leaving`. Those someone liked or saved move to `kept` (DESIGN.md section 5)."""
+    conn.execute(
+        f"update papers p set layer = 'kept' where {leaving} and (exists (select 1 from saves s where s.paper_id = p.id)"
+        " or exists (select 1 from reactions r where r.paper_id = p.id and r.kind = 'like'))", params)
+    return conn.execute(f"delete from papers p where {leaving}", params).rowcount
+
+
 def expire(conn, cutoff: date) -> int:
-    return conn.execute(
-        "delete from papers where layer = 'recent' and published_at < %s", (cutoff,)
-    ).rowcount
+    return let_go(conn, "p.layer = 'recent' and p.published_at < %s", (cutoff,))
 
 
 def run_daily(conn, client: Client, embed=None, today: date | None = None, log=print) -> Result:

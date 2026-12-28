@@ -97,14 +97,15 @@ function show() {
   const c = state.cards[state.at], n = state.cards.length;
   if (!c) {
     app.innerHTML = `<h1>Done. Thank you!</h1><p>All ${n} ratings are saved. The results stay hidden until everyone has finished, so please do not compare notes yet.</p>
-      <div class="row"><button id="back">Go back to the last paper</button></div>`;
+      <p>Your answers have already set up your own feed in the app.</p>
+      <div class="row"><a class="button" href="app/">Start scrolling</a><button id="back">Go back to the last paper</button></div>`;
     $("back").onclick = () => { state.at = n - 1; show(); };
     return;
   }
   const done = state.cards.filter((x) => x.would_open !== null).length;
   app.innerHTML = `<progress max="${n}" value="${done}" aria-label="Progress"></progress><p class="note">Paper ${state.at + 1} of ${n}</p>
     <article class="paper"><h2>${math(c.title)}</h2>
-      <p class="meta">${esc(c.authors.join(", "))}${c.more_authors ? ` and ${c.more_authors} more` : ""} · ${esc(c.category ?? "")}</p><p>${math(c.abstract)}</p></article>
+      <p class="meta">${esc(MathText.plain(c.authors.join(", ")))}${c.more_authors ? ` and ${c.more_authors} more` : ""} · ${esc(c.category ?? "")}</p><p>${math(c.abstract)}</p></article>
     <div class="bar"><div><button id="skip" aria-pressed="${c.would_open === false}">Would skip (←)</button><button id="open" aria-pressed="${c.would_open === true}">Would open (→)</button>
       <label><input type="checkbox" id="known" ${c.known ? "checked" : ""}> I already know this one (K)</label>
       ${state.at ? `<button class="back" id="back">Back to the previous paper</button>` : ""}</div></div>`;

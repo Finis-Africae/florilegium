@@ -2,6 +2,7 @@ import os
 
 import psycopg
 import pytest
+
 from florilegium import db
 
 NAME = f"florilegium_test_{os.getpid()}"  # one each, so test files can run side by side
@@ -19,6 +20,7 @@ def dsn():
             c.execute("create schema extensions")
             c.execute("create schema auth")
             c.execute("grant usage on schema auth to anon, authenticated")
+            c.execute("create table auth.users (id uuid primary key)")
             c.execute("""create function auth.uid() returns uuid language sql stable as $$
                 select (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$""")
             # Supabase opens every new table and function to the public API. Our migrations must close them.
@@ -36,7 +38,7 @@ def dsn():
 def conn(dsn, monkeypatch):
     monkeypatch.setattr(db, "total_bytes", lambda _: 100e6)  # the real one counts every local database
     with db.connect(dsn) as c:
-        c.execute("truncate papers, embeddings, local.testers, local.invites, ranking.sample_vectors restart identity cascade")
+        c.execute("truncate auth.users, papers, embeddings, local.testers, local.invites, ranking.sample_vectors restart identity cascade")
         c.execute("delete from job_state where name <> 'arxiv_lock'")
         c.execute("update job_state set updated_at = 'epoch'")
         c.commit()

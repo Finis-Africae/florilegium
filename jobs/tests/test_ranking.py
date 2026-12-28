@@ -1,4 +1,4 @@
-"""The ranking lives in supabase/migrations/0004_ranking.sql. These tests call it there."""
+"""The ranking lives in supabase/migrations (0004, with parts replaced in 0007 to 0009). These tests call it there."""
 
 from collections import Counter
 from types import SimpleNamespace
@@ -158,12 +158,39 @@ def test_a_small_library_stores_no_sample(conn):
     assert conn.execute("select count(*) from ranking.sample_vectors").fetchone()[0] == 0
 
 
-def test_the_search_never_reads_the_papers_table(feed):
+def test_one_pass_gives_the_same_batch(feed):
+    """ranking.search serves every interest together. ranking.candidates, one interest and layer at a time, is the reference."""
+    subjects = ["quant-ph", "q-bio.MN", "math.CO"]
+    directions = [HalfVector(subject_vectors(s, 1, 5)[0]) for s in subjects]
+    near = [r[0] for r in feed.execute("select paper_id from embeddings order by vector <#> %s limit 380", (directions[0],))]
+    rejected = [HalfVector(subject_vectors("quant-ph", 2, 6)[1])]
+    for exclude, no in (([], []), (near, rejected)):   # with 380 near ones seen, the first guess is too strict
+        one_pass = feed.execute(
+            "select c.interest, c.layer, c.k, c.paper_id, c.score from unnest(ranking.search(%s, %s::int[], %s::halfvec[],"
+            " (select v from sample_), %s)) c order by 1, 2, 3", (directions, exclude, no, TODAY)).fetchall()
+        apart = [row for i, v in enumerate(directions, 1) for layer, cut in (("classic", 100), ("recent", 200)) for row in feed.execute(
+            "select c.interest, c.layer, c.k, c.paper_id, c.score from unnest(ranking.candidates(%s, %s, %s, %s::int[],"
+            " %s::halfvec[], (select v from sample_), %s, %s)) c order by 3", (v, i, layer, exclude, no, TODAY, cut)).fetchall()]
+        assert len(one_pass) == 3 * 900 and one_pass == apart
+
+
+def test_no_sample_means_the_stored_one(feed):
+    """Passing the sample costs 35 ms a time on Supabase, so the feed passes null instead."""
+    for n, v in enumerate(SAMPLE, 1):
+        feed.execute("insert into ranking.sample_vectors values (%s, %s)", (n, v))
+    v = HalfVector(subject_vectors("math.CO", 1, 5)[0])
+    query = "select ranking.threshold(%s, {0}, 0.99), array_agg((c.paper_id, c.score)::text) from unnest(ranking.search(array[%s], '{{}}', array[%s], {0}, %s)) c"
+    given, stored = (feed.execute(query.format(x), (v, v, v, TODAY)).fetchone() for x in ("(select v from sample_)", "null"))
+    assert given == stored and len(given[1]) == 900
+
+
+@pytest.mark.parametrize("layers", ["p.layer = 'recent'", "p.layer in ('recent', 'classic')"])
+def test_the_search_never_reads_the_papers_table(feed, layers):
     """On the free plan that table does not fit in memory, and reading it took the page past its time limit."""
     feed.commit()
     with psycopg.connect(feed.info.dsn, password="postgres", autocommit=True) as c:
         c.execute("vacuum (analyze) papers")
-    query = """explain select e.paper_id, p.published_at, p.influence, e.vector <#> %s from embeddings e join papers p
-        on p.id = e.paper_id where p.layer = 'recent' and not p.withdrawn order by 4 limit 600"""
+    query = f"""explain select e.paper_id, p.published_at, p.influence, e.vector <#> %s from embeddings e join papers p
+        on p.id = e.paper_id where {layers} and not p.withdrawn order by 4 limit 600"""
     plan = "\n".join(r[0] for r in feed.execute(query, (HalfVector(subject_vectors("quant-ph", 1, 5)[0]),)))
     assert "Index Only Scan using papers_layer" in plan, plan

@@ -1,13 +1,12 @@
 """Taking the test through the public functions, exactly as the page does, and what they must refuse."""
 
-import hashlib
 import json
-from contextlib import contextmanager
 from uuid import uuid4
 
-import psycopg
 import pytest
 from fake import library
+from people import invite, refused, signed_in
+
 from florilegium import report
 
 
@@ -16,22 +15,6 @@ def test(conn):
     library(conn)
     invite(conn, "code")
     return conn
-
-
-def invite(conn, code, uses=20, days=1):
-    conn.execute("insert into local.invites (code_hash, expires_at, uses_left) values (%s, now() + make_interval(days => %s), %s)",
-                 (hashlib.sha256(code.encode()).digest(), days, uses))
-    conn.commit()
-
-
-@contextmanager
-def signed_in(conn, user, role="authenticated"):
-    """What Supabase's API does for each request: switch role and say who is calling."""
-    with conn.transaction():
-        conn.execute("select set_config('request.jwt.claims', %s, true)", (json.dumps({"sub": str(user)} if user else {}),))
-        conn.execute(f"set local role {role}")
-        yield lambda q, *a: conn.execute(q, a).fetchall()
-        conn.execute("reset role")
 
 
 def take_test(conn, name="Ana", categories=("quant-ph",), rate=0):
@@ -44,12 +27,6 @@ def take_test(conn, name="Ana", categories=("quant-ph",), rate=0):
         for c in cards[:rate]:
             q("select rate_card(%s, true, false)", c[0])
     return user, ids[:3], cards
-
-
-def refused(conn, user, query, *args, role="authenticated"):
-    with pytest.raises(psycopg.Error) as e, signed_in(conn, user, role) as q:
-        q(query, *args)
-    return str(e.value)
 
 
 def test_two_lists_of_twenty_are_mixed_and_stored(test):

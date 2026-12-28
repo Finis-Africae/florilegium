@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Florilegium",
+    "slug": "florilegium",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "florilegium",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#ffffff",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "org.florilegium.app"
+    },
+    "android": {
+      "package": "org.florilegium.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff",
+        "foregroundImage": "./assets/icon-android.png"
+      }
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro",
+      "favicon": "./assets/icon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#ffffff",
+          "image": "./assets/icon.png",
+          "imageWidth": 120
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "baseUrl": "/florilegium/app"
+    }
+  }
+}

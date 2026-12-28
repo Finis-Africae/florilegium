@@ -6,7 +6,7 @@ from datetime import date
 from . import openalex
 from .arxiv import Client, Paper
 from .categories import NAME, canonical
-from .ingest import save_papers
+from .ingest import let_go, save_papers
 
 PER_CATEGORY = 130
 MIN_AGE_YEARS = 2
@@ -98,14 +98,11 @@ def save(conn, papers: list[Paper], influence: dict[str, float]) -> dict[str, in
     added, updated = save_papers(conn, chosen, layer="classic", influence=influence)
     ids, scores = list(influence), list(influence.values())
     conn.execute(
-        "update papers p set influence = c.score, layer = case p.layer when 'recent' then 'classic'"
-        " else p.layer end from unnest(%s::text[], %s::real[]) c(arxiv_id, score)"
-        " where p.arxiv_id = c.arxiv_id and p.influence is distinct from c.score",
+        "update papers p set influence = c.score, layer = 'classic' from unnest(%s::text[], %s::real[]) c(arxiv_id, score)"
+        " where p.arxiv_id = c.arxiv_id and (p.influence, p.layer) is distinct from (c.score, 'classic')",
         (ids, scores),
     )
-    removed = conn.execute(
-        "delete from papers where layer = 'classic' and not arxiv_id = any(%s)", (ids,)
-    ).rowcount
+    removed = let_go(conn, "p.layer = 'classic' and not p.arxiv_id = any(%s)", (ids,))
     conn.commit()
     return {"added": added, "updated": updated, "removed": removed}
 

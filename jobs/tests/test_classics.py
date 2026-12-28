@@ -5,6 +5,7 @@ from collections import Counter
 from datetime import date
 
 import pytest
+
 from florilegium import classics, openalex
 from florilegium.arxiv import Paper
 

@@ -84,10 +84,12 @@ def load_categories(conn) -> None:
     """categories.json is the source; the table lets the ranking and the page use it."""
     from .categories import CATEGORIES
 
-    rows = [(code, c["code"], c["group"], c["name"], c["description"])
+    rows = [(code, c["code"], c["group"], c["name"], c["description"], c["friendly"], c["plain"], c["question"])
             for c in CATEGORIES for code in [c["code"], *c.get("also", [])]]
     with conn.cursor() as cur:
         cur.executemany(
-            "insert into categories values (%s, %s, %s, %s, %s) on conflict (code) do update set"
-            " (canonical, group_name, name, description) ="
-            " (excluded.canonical, excluded.group_name, excluded.name, excluded.description)", rows)
+            "insert into categories (code, canonical, group_name, name, description, friendly, plain, question)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s) on conflict (code) do update set"
+            " (canonical, group_name, name, description, friendly, plain, question) = (excluded.canonical,"
+            " excluded.group_name, excluded.name, excluded.description, excluded.friendly, excluded.plain,"
+            " excluded.question)", rows)

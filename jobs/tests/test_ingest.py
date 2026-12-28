@@ -6,6 +6,7 @@ from itertools import pairwise
 
 import pytest
 from fake import TODAY, fake_embed, oai, record
+
 from florilegium import ingest
 from florilegium.arxiv import Client, Gate, parse_oai
 

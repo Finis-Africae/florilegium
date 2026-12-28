@@ -32,6 +32,7 @@ const API = (() => {
 
   let refreshing = null; // two calls at once must not both spend the same refresh token
   async function token() {
+    session = JSON.parse(localStorage.getItem(SAVED) || "null") || session; // the app shares it and may have renewed it
     if (session.until < Date.now()) {
       refreshing ??= send("/auth/v1/token?grant_type=refresh_token", { refresh_token: session.refresh }).then(keep).finally(() => { refreshing = null; });
       await refreshing;

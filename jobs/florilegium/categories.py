@@ -1,4 +1,4 @@
-"""arXiv's 149 distinct categories. Plain-language descriptions come in milestone 1."""
+"""arXiv's 149 distinct categories, each with arXiv's own name and one in plain words (DESIGN.md 3.3)."""
 
 import json
 from pathlib import Path

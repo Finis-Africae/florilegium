@@ -69,7 +69,9 @@ def cmd_invite(args):
         conn.execute("insert into local.invites (code_hash, expires_at, uses_left)"
                      " values (%s, now() + make_interval(days => %s), %s)",
                      (hashlib.sha256(code.encode()).digest(), args.days, args.people))
-    print(f"For up to {args.people} people, for {args.days} days. The link is shown only once:\n{SITE}#invite={code}")
+    print(f"For up to {args.people} people, for {args.days} days. Shown only once. Send one of these:\n"
+          f"Rate papers first, then the app: {SITE}#invite={code}\n"
+          f"Straight to the app:             {SITE}app/#invite={code}")
 
 
 def cmd_size(_):
@@ -100,7 +102,7 @@ def main():
     p.add_argument("--no-embed", action="store_true")
     p.add_argument("--licenses", type=int, default=0, metavar="N", help="also fetch N missing licenses")
     command("classics", cmd_classics, "choose classics again (every three months)")
-    p = command("invite", cmd_invite, "create a link for people to take the blind test")
+    p = command("invite", cmd_invite, "create a link for people to join")
     p.add_argument("--people", type=int, default=20, help="how many can join with it (default 20)")
     p.add_argument("--days", type=int, default=30, help="how long it works (default 30)")
     p.add_argument("--close", action="store_true", help="stop every link from accepting new people")

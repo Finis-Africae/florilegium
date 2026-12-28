@@ -2,26 +2,27 @@
 
 Doomscroll arXiv. A personalized, endless feed of new papers and classics, with offline reading, reviews, and conversations.
 
-There is no app yet. We are at **milestone 0**: testing whether our ranking beats a plain newest-first list. This repository loads papers, ranks them, and has a small web page where people rate a blind mix of both.
+Two things are running side by side. **Milestone 0** tests whether our ranking beats a plain newest-first list, on a small page where people rate a blind mix of both. **Milestone 1** is the app, with the same ranking behind an endless feed.
 
 - [PROGRESS.md](PROGRESS.md): where we are, what comes next, and every decision so far. **Start here**
 - [DESIGN.md](DESIGN.md): the original plan
 
-**Rating papers?** You need nothing from this page. Open the invite link you were sent, on a computer or phone. It takes about ten minutes. If you stop, come back in the same browser.
+**Rating papers?** You need nothing from this page. Open the invite link you were sent, on a computer or phone. It takes about ten minutes. If you stop, come back in the same browser. When you finish, your own feed opens in the app.
 
 ## How it fits together
 
 ```
 arXiv (papers) ──────┐
-                     ├──> jobs/ (Python) ──> Supabase ──> web/ (rating page) ──> browser
-OpenAlex (citations) ┘                    papers, ranking,
-                                          and ratings
+                     ├──> jobs/ (Python) ──> Supabase ──┬──> web/ (rating page)
+OpenAlex (citations) ┘                    papers, ranking, └──> apps/mobile/ (the app)
+                                          and people
 ```
 
 | What | Where it is | On GitHub? |
 |---|---|---|
 | Code | This repository | Yes |
 | The rating page | [GitHub Pages](https://finis-africae.github.io/florilegium/), copied from `web/` | Yes |
+| The app, web version | [GitHub Pages](https://finis-africae.github.io/florilegium/app/), built from `apps/mobile/` | Yes |
 | Papers and ratings | Our Supabase project | **No** |
 | Your development copy | Docker on your computer | **No** |
 
@@ -111,17 +112,32 @@ uv run florilegium size
 
 You should see about 18,000 classics and 86,000 recent papers.
 
+## Run the app
+
+You need [Node](https://nodejs.org) 22 or later. Docker is not needed: the app talks to the shared Supabase project, so ask the owner for an invite link.
+
+```
+cd apps/mobile
+npm install
+npx expo start
+```
+
+- **In a browser:** press `w`, then add `#invite=YOUR-CODE` to the address.
+- **On your phone:** install Expo Go, scan the code in the terminal, and paste the invite when asked. Not tried on a real phone yet, so please report what breaks.
+
+On a computer, `J` and `K` move between papers, `L` likes, `S` saves, and `Enter` opens.
+
 ## Run a rating round
 
 For the owner of the Supabase project. `jobs/.env` holds the owner's connection line, so these commands act on the **shared** database. Run them from `jobs/`.
 
 1. **Update the papers** before the round, not during it: `uv run florilegium daily`
-2. **Create a link:** `uv run florilegium invite`. It works for 20 people and 30 days; change that with `--people` and `--days`. The link is shown only once.
+2. **Create a link:** `uv run florilegium invite`. It works for 20 people and 30 days; change that with `--people` and `--days`. It prints two links, only once: one starts with the ratings, the other goes straight to the app. For a rating round, send the first.
 3. **Send it** to your friends. Anyone with the link can join, so do not post it publicly.
 4. **See the results** when everyone has finished: `uv run florilegium report`
 5. **Close the round:** `uv run florilegium invite --close`. Nobody new can join, and ratings are kept.
 
-We move on to building the app if, among people who finished:
+The ranking passes if, among people who finished:
 
 - more than half gave our ranking **at least 4 more** "would open" marks out of 20 than the newest-first list, and
 - everyone gave our ranking **at least 8 of 20**.
@@ -136,15 +152,22 @@ docker run --rm --env-file .env supabase/postgres:17.12.0.013 sh -c 'pg_dump "$D
 
 | Path | What it holds |
 |---|---|
-| `supabase/migrations/0004_ranking.sql` | **The ranking:** interests, scoring, and choosing 20 cards |
+| `supabase/migrations/0004_ranking.sql` | **The ranking:** interests, scoring, and choosing 20 cards. Later files replace some of its functions |
 | `supabase/migrations/0005_public_blind_test.sql` | The functions the page may call |
-| `supabase/migrations/0007_stay_in_memory.sql` | Newer versions of the search functions, made for the free plan |
+| `supabase/migrations/0007_stay_in_memory.sql` | Newer versions of some ranking functions, made for the free plan |
+| `supabase/migrations/0008_app.sql` | **The app's side of the database:** people, likes, saves, and the feed |
+| `supabase/migrations/0009_one_pass.sql` | **The newest version of the ranking's search** and choosing 20 cards |
 | `supabase/migrations/` (the rest) | Tables, indexes, and permissions |
 | `supabase/functions/add-starts/` | Turns typed topics and arXiv links into starting points |
 | `jobs/florilegium/ingest.py`, `arxiv.py` | Daily job and the arXiv request limit |
 | `jobs/florilegium/classics.py`, `openalex.py` | Choosing classics |
 | `jobs/florilegium/embed.py` | Turning text into vectors, so similar papers can be found |
 | `web/` | The rating page: plain files, no build step |
+| `apps/mobile/src/app/` | The app's screens. Each file is one screen |
+| `apps/mobile/src/components/Feed.tsx`, `PaperCard.tsx` | **Scrolling** and the paper card |
+| `apps/mobile/src/data/` | Talking to Supabase, shared state, and the queue of likes waiting to be sent |
+| `apps/mobile/src/math/` | LaTeX as ordinary text for the feed, exact math for the paper page |
+| `apps/mobile/src/flower/` | The flower each paper gets |
 
 Run the tests from `jobs/`, with Docker running. They use a temporary database on your computer, never Supabase. The second line needs [Node](https://nodejs.org) 22 or later.
 
@@ -154,9 +177,13 @@ node --test tests/*.test.js
 uvx ruff check florilegium tests
 ```
 
+And from `apps/mobile/`: `npm test` and `npm run typecheck`.
+
 **To change the database,** add a new numbered file in `supabase/migrations/` and run `uv run florilegium migrate`. Never edit a file that has already run. The owner applies it to Supabase the same way.
 
-**To change the page,** edit `web/` and open it with `python3 -m http.server 8030 -d ../web`. It talks to the real Supabase project, so join with a test name and tell the owner to remove it. To publish: `../web/publish.sh`.
+**To change the page,** edit `web/` and open it with `python3 -m http.server 8030 -d ../web`. It talks to the real Supabase project, so join with a test name and tell the owner to remove it.
+
+**To publish** the page and the app together: `sh web/publish.sh` from the main folder. If the app needs a new migration or function, the owner applies that first.
 
 **To change the topic function,** edit it and run `npx supabase functions deploy add-starts --remote=jowlyzcfmfkrtmipsurf --use-api` from the main folder. Needs `npx supabase login` and access to the project.
 
@@ -168,7 +195,7 @@ Four rules to keep:
 
 - **All arXiv requests go through `arxiv.py`.** arXiv allows one request every three seconds, and it can block us.
 - **Watch the size.** The free database holds 500 MB. Run `florilegium size` after changing what we store.
-- **Never commit** the database password, ratings, or database files. The key in `web/api.js` is the exception: it is meant to be public.
+- **Never commit** the database password, ratings, or database files. The key in `web/api.js` and `apps/mobile/src/data/api.ts` is the exception: it is meant to be public.
 - **New tables start closed.** Grant only what the page or app needs, and add a test for what must stay private.
 
 ## If something goes wrong
@@ -176,6 +203,7 @@ Four rules to keep:
 | You see | Do this |
 |---|---|
 | The page says the invite link is not valid | It expired, is full, or was closed. Create a new one with `florilegium invite` |
+| The app says how many papers are left to rate | That person is in the middle of the blind test. The feed opens when they finish |
 | The page says "Anonymous sign-ins are disabled" | Turn them on in Supabase: Authentication, Sign In / Providers |
 | `password authentication failed` | The password in `jobs/.env` is wrong. The owner can reset it in Supabase's database settings |
 | `Cannot connect to the Docker daemon` | Open Docker Desktop and wait until it says it is running |
@@ -189,4 +217,4 @@ To look inside the database: `docker exec -it florilegium-db psql -U postgres`
 
 ## Credits
 
-Thank you to arXiv for use of its open access interoperability. This project is not endorsed by arXiv. Citation counts come from [OpenAlex](https://openalex.org). Code is under the [MIT license](LICENSE).
+Thank you to arXiv for use of its open access interoperability. This project is not endorsed by arXiv. Citation counts come from [OpenAlex](https://openalex.org). Code is under the [MIT license](LICENSE). The app's reading font combines [STIX Two Text and STIX Two Math](https://github.com/stipub/stixfonts), under the [SIL Open Font License](apps/mobile/assets/fonts/LICENSE.txt).

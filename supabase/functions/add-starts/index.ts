@@ -1,5 +1,5 @@
-// Adds typed topics and arXiv links to a tester's starting points. It lives here, not in the
-// database, because Supabase only offers the embedding model (gte-small) to Edge Functions.
+// Adds typed topics and arXiv links to a person's starting points: in the app when the request says
+// `app: true`, otherwise in the blind test. It lives here, not in the database, because Supabase only offers the embedding model (gte-small) to Edge Functions.
 import postgres from "npm:postgres@3.4.7";
 import { arxivId, paperText, squash } from "./parse.ts";
 
@@ -44,32 +44,36 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   try {
     const uid = await userId(req);
-    const [me] = uid
-      ? await sql`select t.id, exists (select 1 from local.ratings r where r.tester_id = t.id) as built
-                  from local.testers t where t.user_id = ${uid}`
-      : [];
+    const { text, app } = await req.json();
+    const [me] = !uid ? [] : app
+      ? await sql`select user_id as id, false as built from public.profiles where user_id = ${uid}`
+      : await sql`select t.id, exists (select 1 from local.ratings r where r.tester_id = t.id) as built
+                  from local.testers t where t.user_id = ${uid}`;
+    const add = (kind: string, value: string, label: string, vector: string) => app
+      ? sql`select app.add_start(${me.id}, ${kind}, ${value}, ${label}, ${vector}::text::extensions.halfvec)`
+      : sql`select local.add_start(${me.id}, ${kind}, ${value}, ${vector}::text::extensions.halfvec)`;
     if (!me) return reply({ message: "Open your invite link first." }, 403);
     if (me.built) return reply({ message: "Your papers are already chosen." }, 409);
 
-    const { text } = await req.json();
     const lines = String(text ?? "").slice(0, 4000).split("\n").map(squash).filter(Boolean).slice(0, 12);
     const not_found: string[] = [];
     for (const line of lines) {
       const id = arxivId(line);
       if (!id) {
         const topic = line.slice(0, 300);
-        await sql`select local.add_start(${me.id}, 'topic', ${topic}, ${await embed(topic)}::text::extensions.halfvec)`;
+        await add("topic", topic, topic, await embed(topic));
         continue;
       }
-      const [stored] = await sql`select local.add_start(${me.id}, 'paper', p.id::text, e.vector) from public.papers p
+      const [stored] = await sql`select p.id::text as id, p.title, e.vector::text as vector from public.papers p
         join public.embeddings e on e.paper_id = p.id where p.arxiv_id = ${id}`;
-      if (stored) continue;
+      if (stored) { await add("paper", stored.id, stored.title, stored.vector); continue; }
       const paper = await askArxiv(id);
-      if (paper) await sql`select local.add_start(${me.id}, 'link', ${id}, ${await embed(paper)}::text::extensions.halfvec)`;
+      if (paper) await add("link", id, paper.split("\n")[0], await embed(paper));
       else not_found.push(line);
     }
     return reply({ added: lines.length - not_found.length, not_found });
   } catch (e) {
+    if ((e as { code?: string }).code === "P0001") return reply({ message: (e as Error).message }, 400); // ours, meant for people
     console.error(e);
     return reply({ message: "Could not add your topics. Try again." }, 500);
   }

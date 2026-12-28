@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+
 from florilegium import embed
 
 TEXTS = ["Does water freeze all at once?", "Quantum error correction\n" + "We study surface codes. " * 40,
